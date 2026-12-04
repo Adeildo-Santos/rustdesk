@@ -36,6 +36,8 @@ def checar(nome, condicao, detalhe=""):
 
 
 def contem(caminho, trecho, vezes=None):
+    if not (RAIZ / caminho).exists():
+        return False
     n = ler(caminho).count(trecho)
     return n == vezes if vezes is not None else n > 0
 
@@ -221,6 +223,19 @@ checar("'Somente visualizar' zerado ao abrir cada sessao",
 checar("Mac: trackpad tratado como mouse", contem("flutter/lib/models/input_model.dart", "_isMouseLikeKind"))
 checar("Mac: reassinatura ad-hoc no fim do build (Acessibilidade honra os cliques)",
        contem(WORKFLOW, 'codesign --force --deep --sign - "$APP"'))
+
+print("Reiniciar pelo Connect (feedback dos analistas, 04/12/2026)")
+checar("antes de reiniciar, a sessao do analista e gravada (bug: senha nova depois do reinicio)",
+       contem("src/server/connection.rs", "super::reconexao_reinicio::gravar(")
+       and contem("src/server.rs", "mod reconexao_reinicio;"))
+checar("ao ligar, a sessao gravada entra uma vez e o arquivo e apagado",
+       contem("src/server/connection.rs", "if session.is_none() && self.is_restart_session(tfa)")
+       and contem("src/server/connection.rs", "reconexao_reinicio::apagar();")
+       and contem("src/server/connection.rs", "gravada.mesma_sessao(&self.lr.my_id, &self.lr.my_name, self.lr.session_id)"))
+checar("sessao gravada vale por 1 hora",
+       contem("src/server/reconexao_reinicio.rs", "pub const VALIDADE_SEGUNDOS: i64 = 60 * 60;"))
+checar("analista tenta voltar sozinho por 1 hora (era 5 minutos)",
+       contem("src/client.rs", "const RESTART_REMOTE_DEVICE_GRACE: Duration = Duration::from_secs(60 * 60);"))
 
 print()
 if falhas:

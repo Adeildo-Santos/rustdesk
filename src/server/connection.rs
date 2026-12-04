@@ -2674,6 +2674,12 @@ impl Connection {
             .unwrap()
             .get(&self.session_key())
             .map(|s| s.to_owned());
+        // Eclética: depois de "Reiniciar o dispositivo remoto" a sessão em memória se perdeu;
+        // a que pediu o reinício foi gravada em disco e pode voltar uma vez, por até 1 hora.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if session.is_none() && self.is_restart_session(tfa) {
+            return true;
+        }
         // last_recv_time is a mutex variable shared with connection, can be updated lively.
         if let Some(session) = session {
             if !self.lr.password.is_empty()
@@ -2690,6 +2696,40 @@ impl Connection {
             }
         }
         false
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn is_restart_session(&mut self, tfa: bool) -> bool {
+        use super::reconexao_reinicio;
+        let Some(gravada) = reconexao_reinicio::ler() else {
+            return false;
+        };
+        if !gravada.mesma_sessao(&self.lr.my_id, &self.lr.my_name, self.lr.session_id) {
+            return false;
+        }
+        let senha = gravada.senha();
+        let aceita = if tfa {
+            gravada.tfa
+        } else {
+            !self.lr.password.is_empty() && self.validate_password_plain(&senha)
+        };
+        if !aceita {
+            return false;
+        }
+        // Uso único: a partir daqui ela vive só na memória, como qualquer sessão.
+        reconexao_reinicio::apagar();
+        raii::AuthedConnID::update_or_insert_session(
+            self.session_key(),
+            Some(senha),
+            Some(gravada.tfa),
+        );
+        if tfa {
+            self.set_conn_audit_two_factor(ConnAuditTwoFactor::Totp);
+        } else {
+            self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::TemporaryPassword);
+        }
+        log::info!("is recent session (restart of the remote device)");
+        true
     }
 
     #[inline]
@@ -3955,6 +3995,18 @@ impl Connection {
                     Some(misc::Union::RestartRemoteDevice(_)) => {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if self.restart {
+                            // Eclética: guarda esta sessão para o analista voltar sozinho.
+                            let key = self.session_key();
+                            let sessao = SESSIONS.lock().unwrap().get(&key).cloned();
+                            if let Some(sessao) = sessao {
+                                super::reconexao_reinicio::gravar(
+                                    &key.peer_id,
+                                    &key.name,
+                                    key.session_id,
+                                    &sessao.random_password,
+                                    sessao.tfa,
+                                );
+                            }
                             // force_reboot, not work on linux vm and macos 14
                             #[cfg(any(target_os = "linux", target_os = "windows"))]
                             match system_shutdown::force_reboot() {
