@@ -63,3 +63,4 @@ flutter/web/
 CLAUDE.local.md
 # Local git worktrees
 .worktrees/
+flutter/*.sh
