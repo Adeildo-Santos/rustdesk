@@ -206,6 +206,11 @@ checar("versao nova vem do nosso JSON e so do nosso GitHub (nunca do api.rustdes
 checar("build assina o rustdesk-update.json de cada versao",
        contem(".github/workflows/ecletica-build.yml", "generate_update_metadata.py sign")
        and contem(".github/workflows/ecletica-build.yml", "RUSTDESK_UPDATE_ED25519_SEED"))
+_eb = ler(".github/workflows/ecletica-build.yml")
+_ass = _eb.split("\n  assinar-atualizacao:")[1].split("\n  testes-pacotes:")[0] if "\n  assinar-atualizacao:" in _eb else ""
+checar("assinatura nao depende do Mac Apple Silicon (bug 1.5.39: sem o dmg ARM, nada assinado e a frota nao atualizou)",
+       bool(_ass) and '"$A-aarch64.dmg"' not in _ass and "needs.build-clientes.result == 'failure'" in _ass
+       and "'assinar'" in _ass)
 checar("Mac: atualizacao como root com caminhos entre aspas (bug: chmod e launchctl partiam 'Ecletica Connect')",
        contem("src/platform/macos.rs", '! chmod -R go-w "{app_bundle}"; then')
        and contem("src/platform/macos.rs", 'if ! launchctl load -w "{daemon_plist}" 2>/dev/null')

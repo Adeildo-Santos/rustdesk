@@ -21,7 +21,7 @@ on:
         required: false
         default: "ecletica"
       somente:
-        description: "Rodar so o Mac (mac), so o Windows (windows), so o Android (android) ou tudo (todos)"
+        description: "Rodar so o Mac (mac), so o Windows (windows), so o Android (android), tudo (todos) ou so reassinar a versao ja publicada (assinar)"
         required: false
         default: "todos"
 
@@ -39,6 +39,8 @@ jobs:
 
   build-clientes:
     needs: testes-fonte
+    # "assinar": nao compila nada, so (re)assina os instaladores que ja estao no Release.
+    if: ${{ (github.event.inputs.somente || 'todos') != 'assinar' }}
     uses: ./.github/workflows/flutter-build.yml
     secrets: inherit
     with:
@@ -52,8 +54,10 @@ jobs:
   # Roda depois que todos os instaladores estao no Release; reassina se um build parcial
   # (so mac ou so windows) trocar algum arquivo. A frota so ve a versao quando o portao abre.
   assinar-atualizacao:
-    needs: build-clientes
-    if: ${{ !cancelled() && needs.build-clientes.result == 'success' && (github.event.inputs.somente || 'todos') != 'android' }}
+    # Assina mesmo se o Mac Apple Silicon nao saiu (falta de maquina Mac ARM no GitHub, 1.5.39):
+    # sem a assinatura nenhuma maquina atualiza. Quem nao tem arquivo no json fica na versao atual.
+    if: ${{ !cancelled() && needs.testes-fonte.result == 'success' && (github.event.inputs.somente || 'todos') != 'android' && (needs.build-clientes.result == 'success' || needs.build-clientes.result == 'failure' || (github.event.inputs.somente || 'todos') == 'assinar') }}
+    needs: [testes-fonte, build-clientes]
     runs-on: ubuntu-22.04
     concurrency:
       group: assinar-atualizacao
@@ -86,14 +90,24 @@ jobs:
           RUSTDESK_UPDATE_ED25519_SEED: ${{ secrets.RUSTDESK_UPDATE_ED25519_SEED }}
         run: |
           A=artefatos/rustdesk-$VERSAO
-          python res/update/generate_update_metadata.py sign \
-            --artifact windows x86_64 exe "$A-x86_64.exe" \
-            --artifact windows x86_64 msi "$A-x86_64.msi" \
-            --artifact windows aarch64 exe "$A-aarch64.exe" \
-            --artifact windows aarch64 msi "$A-aarch64.msi" \
-            --artifact windows x86 exe "$A-x86-sciter.exe" \
-            --artifact macos aarch64 dmg "$A-aarch64.dmg" \
-            --artifact macos x86_64 dmg "$A-x86_64.dmg" \
+          # Assina o que estiver no Release. O Windows (x64, ARM64, 32 bits) e obrigatorio;
+          # um dmg que faltar so deixa aquele Mac na versao atual ate o proximo build.
+          ARGS=()
+          for item in "windows x86_64 exe x86_64.exe" "windows x86_64 msi x86_64.msi" \
+                      "windows aarch64 exe aarch64.exe" "windows aarch64 msi aarch64.msi" \
+                      "windows x86 exe x86-sciter.exe" \
+                      "macos aarch64 dmg aarch64.dmg" "macos x86_64 dmg x86_64.dmg"; do
+            set -- $item
+            if [ -f "$A-$4" ]; then
+              ARGS+=(--artifact "$1" "$2" "$3" "$A-$4")
+              echo "$A-$4" >> assinados.txt
+            elif [ "$1" = windows ]; then
+              echo "::error::falta $A-$4 no Release"; exit 1
+            else
+              echo "::warning::sem $A-$4: esse Mac nao recebe esta versao pela atualizacao automatica"
+            fi
+          done
+          python res/update/generate_update_metadata.py sign "${ARGS[@]}" \
             --version "$VERSAO" --release-id "$VERSAO" \
             --package-id rustdesk \
             --release-base-url "https://github.com/${{ github.repository }}/releases/download" \
@@ -104,12 +118,11 @@ jobs:
         env:
           RUSTDESK_UPDATE_ED25519_PUBLIC_KEY: ${{ secrets.RUSTDESK_UPDATE_ED25519_PUBLIC_KEY }}
         run: |
-          A=artefatos/rustdesk-$VERSAO
+          V=()
+          while read -r f; do V+=(--artifact "$f"); done < assinados.txt
           python res/update/generate_update_metadata.py verify \
             --metadata ./rustdesk-update.json --signature ./rustdesk-update.json.sig \
-            --artifact "$A-x86_64.exe" --artifact "$A-x86_64.msi" \
-            --artifact "$A-aarch64.exe" --artifact "$A-aarch64.msi" \
-            --artifact "$A-x86-sciter.exe" --artifact "$A-aarch64.dmg" --artifact "$A-x86_64.dmg" \
+            "${V[@]}" \
             --version "$VERSAO" --release-id "$VERSAO" --package-id rustdesk \
             --release-base-url "https://github.com/${{ github.repository }}/releases/download"
       # A assinatura sobe antes do json: o app so procura a .sig depois de achar o json.
@@ -125,7 +138,8 @@ jobs:
   testes-pacotes:
     needs: [build-clientes, assinar-atualizacao]
     if: ${{ !cancelled() && (github.event.inputs.somente || 'todos') != 'android' }}
-    runs-on: macos-15
+    # Intel: a fila de maquinas Mac ARM do GitHub vivia sem vaga (dez/2026).
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Ferramentas
@@ -146,6 +160,7 @@ jobs:
           case "${{ github.event.inputs.somente || 'todos' }}" in
             windows) PLAT=windows ;;
             mac) PLAT=mac ;;
+            assinar) PLAT=windows ;;
             *) PLAT=windows,mac ;;
           esac
           python3 res/ecletica/testes/validar_pacotes.py --versao "$VERSAO" --pasta pacotes \
