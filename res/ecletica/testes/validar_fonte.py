@@ -230,6 +230,9 @@ checar("Mac: reassinatura ad-hoc no fim do build (Acessibilidade honra os clique
        contem(WORKFLOW, 'codesign --force --deep --sign - "$APP"'))
 
 print("Reiniciar pelo Connect (feedback dos analistas, 04/12/2026)")
+checar("volta durante o desligamento nao gasta a sessao gravada (bug 1.5.39: pedia senha depois do reinicio)",
+       contem("src/server/connection.rs", "if gravada.ja_reiniciou(reconexao_reinicio::ligado_desde()) {")
+       and contem("src/server/reconexao_reinicio.rs", "ligado_desde > self.ate - VALIDADE_SEGUNDOS"))
 checar("antes de reiniciar, a sessao do analista e gravada (bug: senha nova depois do reinicio)",
        contem("src/server/connection.rs", "super::reconexao_reinicio::gravar(")
        and contem("src/server.rs", "mod reconexao_reinicio;"))

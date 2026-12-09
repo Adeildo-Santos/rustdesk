@@ -62,6 +62,14 @@ impl SessaoGravada {
         agora <= self.ate && self.ate - agora <= VALIDADE_SEGUNDOS
     }
 
+    /// O computador ja religou depois do pedido de reinicio? Enquanto o Windows ainda esta
+    /// desligando, o servico do Connect reabre e o analista reconecta em segundos: essa volta
+    /// nao pode gastar o uso unico (bug: a sessao era apagada antes do reinicio de verdade e,
+    /// quando o computador voltava, pedia senha de novo).
+    pub fn ja_reiniciou(&self, ligado_desde: i64) -> bool {
+        ligado_desde > self.ate - VALIDADE_SEGUNDOS
+    }
+
     pub fn mesma_sessao(&self, peer_id: &str, name: &str, session_id: u64) -> bool {
         self.peer_id == peer_id && self.name == name && self.session_id == session_id
     }
@@ -111,6 +119,11 @@ pub fn ler() -> Option<SessaoGravada> {
     }
 }
 
+/// Segundos Unix de quando o computador ligou pela ultima vez.
+pub fn ligado_desde() -> i64 {
+    hbb_common::sysinfo::System::new().boot_time() as i64
+}
+
 /// Apaga o arquivo: a sessão já voltou (uso único) ou venceu.
 pub fn apagar() {
     let caminho = caminho();
@@ -138,5 +151,15 @@ mod tests {
         assert!(s.mesma_sessao("123", "Analista", 42));
         assert!(!s.mesma_sessao("123", "Analista", 43));
         assert!(!s.mesma_sessao("999", "Analista", 42));
+    }
+
+    #[test]
+    fn so_gasta_depois_que_o_computador_religou() {
+        // Gravada as 1_000 (ate = 1_000 + 1h). Ligado desde antes do pedido: ainda desligando.
+        let s = SessaoGravada::nova("123", "Analista", 42, "abc123", false, 1_000);
+        assert!(!s.ja_reiniciou(500));
+        assert!(!s.ja_reiniciou(1_000));
+        // Ligou depois do pedido: reiniciou de verdade.
+        assert!(s.ja_reiniciou(1_040));
     }
 }

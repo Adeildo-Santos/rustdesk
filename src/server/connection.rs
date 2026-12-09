@@ -2845,8 +2845,14 @@ impl Connection<'_> {
         if !aceita {
             return false;
         }
-        // Uso único: a partir daqui ela vive só na memória, como qualquer sessão.
-        reconexao_reinicio::apagar();
+        // Uso único depois que o computador religou: a partir daqui ela vive só na memória,
+        // como qualquer sessão. Enquanto ainda está desligando, o arquivo fica para a volta
+        // depois do reinício (bug 1.5.39: a volta durante o desligamento gastava a sessão).
+        if gravada.ja_reiniciou(reconexao_reinicio::ligado_desde()) {
+            reconexao_reinicio::apagar();
+        } else {
+            log::info!("reconexao apos reinicio: computador ainda nao religou, sessao mantida");
+        }
         raii::AuthedConnID::update_or_insert_session(
             self.session_key(),
             Some(senha),
