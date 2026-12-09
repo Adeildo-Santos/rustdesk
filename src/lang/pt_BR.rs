@@ -150,6 +150,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Configure", "Configurar"),
         ("config_acc", "Para controlar seu computador remotamente, você precisa conceder ao RustDesk permissões de \"Acessibilidade\"."),
         ("config_screen", "Para acessar seu computador remotamente, você precisa conceder ao RustDesk permissões de \"Gravar a Tela\""),
+        ("config_screen_restart", "A permissão de \"Gravar a Tela\" já foi dada. O macOS só aplica depois que o RustDesk é reaberto."),
+        ("Reopen", "Reabrir"),
         ("Installing ...", "Instalando ..."),
         ("Install", "Instalar"),
         ("Installation", "Instalação"),

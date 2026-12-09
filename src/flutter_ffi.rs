@@ -2775,6 +2775,11 @@ pub fn main_get_common(key: String) -> String {
         return scrap::drmtap_dl::get().is_some().to_string();
         #[cfg(not(all(target_os = "linux", feature = "drm")))]
         return false.to_string();
+    } else if key == "macos-screen-recording-pending-restart" {
+        #[cfg(target_os = "macos")]
+        return crate::platform::macos::is_screen_recording_granted_pending_restart().to_string();
+        #[cfg(not(target_os = "macos"))]
+        return false.to_string();
     } else if key == "transfer-job-id" {
         return base::fs::get_next_job_id().to_string();
     } else if key == "is-remote-modify-enabled-by-control-permissions" {
@@ -2870,6 +2875,13 @@ fn verified_update_artifact_for_release_page_url(
 }
 
 pub fn main_set_common(_key: String, _value: String) {
+    #[cfg(target_os = "macos")]
+    if _key == "macos-relaunch" {
+        if let Err(e) = crate::platform::macos::relaunch_self() {
+            log::error!("Failed to relaunch: {}", e);
+        }
+        return;
+    }
     #[cfg(target_os = "windows")]
     if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
         std::thread::spawn(move || {

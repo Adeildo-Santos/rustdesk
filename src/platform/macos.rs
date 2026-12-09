@@ -1066,6 +1066,65 @@ fn update_me_from_source(update_source: UpdateSource) -> ResultType<()> {
 }
 
 fn relaunch_after_update_exit(app_name: &str) -> ResultType<()> {
+    spawn_relaunch_after_exit(&format!("/Applications/{}.app", app_name))
+}
+
+// Ecletica: o macOS guarda, por processo, a resposta da permissao de Gravacao de Tela.
+// Depois de liberar nos Ajustes, o app aberto continua vendo "negado" ate ser reaberto
+// (bug: o aviso nao sumia de primeira). O binario 'service' do mesmo app, aberto agora,
+// ve o estado atual: se ele diz "liberado", so falta reabrir o app.
+pub fn is_screen_recording_granted_pending_restart() -> bool {
+    use std::io::Read;
+    if is_can_screen_recording(false) {
+        return false;
+    }
+    let Some(service) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("service")))
+    else {
+        return false;
+    };
+    let Ok(mut child) = Command::new(&service)
+        .arg("--check-screen-recording")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < std::time::Duration::from_secs(3) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+    let mut out = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_string(&mut out);
+    }
+    out.trim() == "1"
+}
+
+// Ecletica: reabre o proprio app (botao "Reabrir" do aviso da Gravacao de Tela).
+pub fn relaunch_self() -> ResultType<()> {
+    let exe = std::env::current_exe()?;
+    let Some(app) = exe.ancestors().find(|p| p.extension().map_or(false, |e| e == "app")) else {
+        bail!("app bundle not found for {}", exe.display());
+    };
+    spawn_relaunch_after_exit(&app.to_string_lossy())?;
+    std::process::exit(0);
+}
+
+fn spawn_relaunch_after_exit(app_path: &str) -> ResultType<()> {
     // The update caller cleans up and quits this GUI after we return. Waiting
     // in a separate process lets that caller finish instead of blocking its exit.
     // The shell's kill -0 only checks whether our PID exists; it does not kill us.
@@ -1080,9 +1139,9 @@ if ! output=$(/usr/bin/open -n "$2" 2>&1); then
 fi
 "#;
     Command::new("/bin/sh")
-        .args(["-c", RELAUNCH, app_name])
+        .args(["-c", RELAUNCH, "relaunch"])
         .arg(std::process::id().to_string())
-        .arg(format!("/Applications/{}.app", app_name))
+        .arg(app_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

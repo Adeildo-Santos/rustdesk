@@ -150,6 +150,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Configure", ""),
         ("config_acc", ""),
         ("config_screen", ""),
+        ("config_screen_restart", ""),
+        ("Reopen", ""),
         ("Installing ...", ""),
         ("Install", ""),
         ("Installation", ""),

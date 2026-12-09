@@ -47,6 +47,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   var watchIsProcessTrust = false;
   var watchIsInputMonitoring = false;
   var watchIsCanRecordAudio = false;
+  // Ecletica: estado das permissoes do Mac, conferido a cada segundo (o aviso some
+  // assim que a permissao e dada, por qualquer caminho, nao so pelo botao Configurar).
+  String _macPermissionState = '';
+  bool _macScreenRecordingPendingRestart = false;
+  int _macPendingCheckTick = 0;
   Timer? _updateTimer;
   bool isCardClosed = false;
 
@@ -488,6 +493,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     } else if (isMacOS) {
       final isOutgoingOnly = bind.isOutgoingOnly();
       if (!(isOutgoingOnly || bind.mainIsCanScreenRecording(prompt: false))) {
+        // Ja liberado nos Ajustes, mas o macOS so aplica depois de reabrir o app.
+        if (_macScreenRecordingPendingRestart) {
+          return buildInstallCard(
+              "Permissions", "config_screen_restart", "Reopen", () async {
+            await bind.mainSetCommon(key: "macos-relaunch", value: "");
+          }, help: 'Help', link: translate("doc_mac_permission"));
+        }
         return buildInstallCard("Permissions", "config_screen", "Configure",
             () async {
           bind.mainIsCanScreenRecording(prompt: true);
@@ -501,12 +513,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         return buildInstallCard("Permissions", "config_acc", "Configure",
             () async {
           bind.mainIsProcessTrusted(prompt: true);
+          // Ecletica: o macOS so mostra o pedido uma vez por app; sem abrir os Ajustes,
+          // o botao Configurar nao fazia nada nas outras vezes.
+          launchUrl(Uri.parse(
+              'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'));
           watchIsProcessTrust = true;
         }, help: 'Help', link: translate("doc_mac_permission"));
       } else if (!bind.mainIsCanInputMonitoring(prompt: false)) {
         return buildInstallCard("Permissions", "config_input", "Configure",
             () async {
           bind.mainIsCanInputMonitoring(prompt: true);
+          launchUrl(Uri.parse(
+              'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'));
           watchIsInputMonitoring = true;
         }, help: 'Help', link: translate("doc_mac_permission"));
       } else if (!isOutgoingOnly &&
@@ -713,6 +731,36 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
+  Future<void> _refreshMacPermissionCards() async {
+    final screen = bind.mainIsCanScreenRecording(prompt: false);
+    final state = [
+      screen,
+      bind.mainIsProcessTrusted(prompt: false),
+      bind.mainIsCanInputMonitoring(prompt: false),
+      bind.mainIsInstalledDaemon(prompt: false),
+    ].join(',');
+    var changed = state != _macPermissionState;
+    _macPermissionState = state;
+    var pending = false;
+    if (!screen) {
+      // A checagem sem cache abre um processo: a cada 2 segundos basta.
+      if (_macPendingCheckTick++ % 2 == 0) {
+        pending = (await bind.mainGetCommon(
+                key: "macos-screen-recording-pending-restart")) ==
+            "true";
+      } else {
+        pending = _macScreenRecordingPendingRestart;
+      }
+    }
+    if (pending != _macScreenRecordingPendingRestart) {
+      _macScreenRecordingPendingRestart = pending;
+      changed = true;
+    }
+    if (changed && mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -727,6 +775,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       if (v != svcStopped.value) {
         svcStopped.value = v;
         setState(() {});
+      }
+      if (isMacOS) {
+        await _refreshMacPermissionCards();
       }
       if (watchIsCanScreenRecording) {
         if (bind.mainIsCanScreenRecording(prompt: false)) {

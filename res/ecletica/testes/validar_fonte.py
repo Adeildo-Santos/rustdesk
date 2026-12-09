@@ -242,6 +242,22 @@ checar("sessao gravada vale por 1 hora",
 checar("analista tenta voltar sozinho por 1 hora (era 5 minutos)",
        contem("src/client.rs", "const RESTART_REMOTE_DEVICE_GRACE: Duration = Duration::from_secs(60 * 60);"))
 
+print("Avisos de permissao do Mac (09/12/2026)")
+_home = ler("flutter/lib/desktop/pages/desktop_home_page.dart")
+checar("aviso de permissao some sozinho, sem depender do botao Configurar (bug: so sumia de primeira se clicasse)",
+       "_refreshMacPermissionCards" in _home
+       and "if (isMacOS) {\n        await _refreshMacPermissionCards();" in _home)
+checar("Gravacao de Tela liberada mas pendente de reabrir vira aviso com botao Reabrir (bug: aviso ficava ate fechar o app)",
+       "macos-screen-recording-pending-restart" in _home and "config_screen_restart" in _home
+       and contem("src/flutter_ffi.rs", "is_screen_recording_granted_pending_restart()")
+       and contem("src/service.rs", '"--check-screen-recording"')
+       and contem("src/lang/pt_BR.rs", '("config_screen_restart",'))
+checar("Configurar da Acessibilidade e do Monitoramento abre os Ajustes (bug: o botao nao fazia nada depois do 1o pedido)",
+       "Privacy_Accessibility" in _home and "Privacy_ListenEvent" in _home)
+checar("Reabrir usa o caminho real do app (nao so /Applications)",
+       contem("src/platform/macos.rs", "pub fn relaunch_self()")
+       and contem("src/flutter_ffi.rs", '_key == "macos-relaunch"'))
+print()
 print("Build do Mac (merge do RustDesk 1.5.4, 05/12/2026)")
 _wf = ler(".github/workflows/flutter-build.yml")
 _mac = _wf.split("\n  build-for-macOS:")[1].split("\n  build-")[0] if "\n  build-for-macOS:" in _wf else ""
