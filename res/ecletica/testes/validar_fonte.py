@@ -264,6 +264,8 @@ _mac = _wf.split("\n  build-for-macOS:")[1].split("\n  build-")[0] if "\n  build
 _mac_344 = "FLUTTER_MACOS_ARM_VERSION" in _mac
 checar("Mac so aplica o patch do Flutter 3.44 se instala o Flutter 3.44 (bug: Mac ARM falhava no pub get da 1.5.38)",
        bool(_mac) and (_mac_344 or "apply_flutter_3.44_source_patches.sh" not in _mac))
+checar("dmg do Mac abre como 'Eclética Connect' (bug: o volume aparecia como rustdesk-<versao>-<arq>)",
+       bool(_mac) and _mac.count("create-dmg --volname \"Eclética Connect\"") == _mac.count("create-dmg --"))
 checar("Mac usa o bridge do mesmo Flutter que instala",
        bool(_mac) and (_mac_344 == ("bridge-artifact-flutter-3.44" in _mac)))
 
